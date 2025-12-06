@@ -22,6 +22,7 @@ if mutagen:
     from mutagen.oggopus import OggOpus
     from mutagen.oggvorbis import OggVorbis
 
+from PIL import Image
 
 class EmbedThumbnailPPError(PostProcessingError):
     pass
@@ -203,14 +204,27 @@ class EmbedThumbnailPP(FFmpegPostProcessor):
 
             pic = Picture()
             pic.mime = f'image/{imghdr.what(thumbnail_filename)}'
+            
+            # Crop to centered square
+            img = Image.open( thumbnail_filename )
+            w, h = img.size
+            size = min(max(w, h), 720)
+            img.close()
+
+            temp_thumbnail = prepend_extension(thumbnail_filename, 'crop')
+            self.run_ffmpeg(thumbnail_filename, temp_thumbnail, [
+                '-vf', f'scale={size}:{size}:force_original_aspect_ratio=increase,crop={size}:{size}'
+            ])
+            os.replace(temp_thumbnail, thumbnail_filename)
+
             with open(thumbnail_filename, 'rb') as thumbfile:
                 pic.data = thumbfile.read()
             pic.type = 3  # front cover
-            res = self._get_thumbnail_resolution(thumbnail_filename, info['thumbnails'][idx])
-            if res is not None:
-                pic.width, pic.height = res
+            pic.width = pic.height = size
+            print( f"THUMBNAIL SIZE: {pic.width}x{pic.height}" )
 
             if info['ext'] == 'flac':
+                f.clear_pictures()
                 f.add_picture(pic)
             else:
                 # https://wiki.xiph.org/VorbisComment#METADATA_BLOCK_PICTURE
